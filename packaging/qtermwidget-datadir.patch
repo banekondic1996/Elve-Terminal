@@ -1,0 +1,26 @@
+diff --git a/lib/tools.cpp b/lib/tools.cpp
+index 4291fae..525b022 100644
+--- a/lib/tools.cpp
++++ b/lib/tools.cpp
+@@ -16,6 +16,10 @@ QString get_kb_layout_dir()
+ //    qDebug() << __FILE__ << __FUNCTION__;
+ 
+     QString rval = QString();
++    // Elve AppImage: data lives inside the mounted image.
++    const QString bundled = qEnvironmentVariable("ELVE_QTERMWIDGET_DATA");
++    if (!bundled.isEmpty())
++        return bundled + QLatin1String("/kb-layouts/");
+     QString k(QLatin1String(KB_LAYOUT_DIR));
+     QDir d(k);
+ 
+@@ -62,7 +66,9 @@ const QStringList get_color_schemes_dirs()
+ //    qDebug() << __FILE__ << __FUNCTION__;
+ 
+     QStringList rval;
+-    QString k(QLatin1String(COLORSCHEMES_DIR));
++    const QString bundled = qEnvironmentVariable("ELVE_QTERMWIDGET_DATA");
++    QString k = bundled.isEmpty() ? QString(QLatin1String(COLORSCHEMES_DIR))
++                                  : bundled + QLatin1String("/color-schemes");
+     QDir d(k);
+ 
+ //    qDebug() << "default COLORSCHEMES_DIR: " << k;

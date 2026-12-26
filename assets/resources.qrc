@@ -1,0 +1,8 @@
+<RCC><qresource prefix="/icons">
+  <file>16x16.png</file>
+  <file>32x32.png</file>
+  <file>48x48.png</file>
+  <file>64x64.png</file>
+  <file>128x128.png</file>
+  <file>256x256.png</file>
+</qresource></RCC>

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Elve Terminal
+Comment=Terminal with clickable command history
+Exec=elve-terminal
+Icon=elve-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
