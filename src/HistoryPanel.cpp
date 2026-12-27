@@ -71,7 +71,7 @@ private:
         CloseRowButton()
         {
             setObjectName("closeTab");
-            setIcon(theme::icon("clear", QColor("#8b949e")));
+            setIcon(theme::icon("clear", theme::iconColor()));
             setIconSize({theme::px(11), theme::px(11)});
             setFixedSize(theme::px(20), theme::px(20));
             setToolTip("Remove from history");
@@ -84,7 +84,7 @@ private:
             if (e->type() == QEvent::Enter)
                 setIcon(theme::icon("clear", Qt::white));
             else if (e->type() == QEvent::Leave)
-                setIcon(theme::icon("clear", QColor("#8b949e")));
+                setIcon(theme::icon("clear", theme::iconColor()));
             return QToolButton::event(e);
         }
     };

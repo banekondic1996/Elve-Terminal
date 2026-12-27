@@ -1,5 +1,6 @@
 #include "Theme.h"
 
+#include "SystemColors.h"
 #include <QFile>
 #include <QFontInfo>
 #include <QMap>
@@ -17,7 +18,11 @@ Settings Settings::load()
     QSettings q;
     s.fontFamily = q.value("fontFamily", s.fontFamily).toString();
     s.fontSize = qBound(10, q.value("fontSize", s.fontSize).toInt(), 24);
-    s.theme = q.value("theme", s.theme).toString();
+    // Earlier versions saved their defaults under other keys; keep only real choices.
+    const QString oldTheme = q.value("theme").toString();
+    if (!oldTheme.isEmpty() && oldTheme != "github-dark")
+        s.theme = oldTheme;
+    s.theme = q.value("colorTheme", s.theme).toString();
     s.hue = qBound(0, q.value("colorHue", s.hue).toInt(), 360);
     s.brightness = qBound(50, q.value("brightness", s.brightness).toInt(), 150);
     s.opacity = qBound(50, q.value("bgOpacity", s.opacity).toInt(), 100);
@@ -25,7 +30,10 @@ Settings Settings::load()
     s.showInputBox = q.value("showInputBox", s.showInputBox).toBool();
     s.autoHideHistory = q.value("autoHideHistory", s.autoHideHistory).toBool();
     s.blur = q.value("blur", s.blur).toBool();
-    s.uiScale = qBound(75, q.value("interfaceScale", s.uiScale).toInt(), 200);
+    const int oldScale = q.value("interfaceScale", 120).toInt();
+    if (oldScale != 120)
+        s.uiScale = oldScale;
+    s.uiScale = qBound(75, q.value("uiZoom", s.uiScale).toInt(), 200);
     if (!theme::ids().contains(s.theme))
         s.theme = Settings().theme;
     return s;
@@ -36,7 +44,7 @@ void Settings::save() const
     QSettings q;
     q.setValue("fontFamily", fontFamily);
     q.setValue("fontSize", fontSize);
-    q.setValue("theme", theme);
+    q.setValue("colorTheme", theme);
     q.setValue("colorHue", hue);
     q.setValue("brightness", brightness);
     q.setValue("bgOpacity", opacity);
@@ -44,7 +52,7 @@ void Settings::save() const
     q.setValue("showInputBox", showInputBox);
     q.setValue("autoHideHistory", autoHideHistory);
     q.setValue("blur", blur);
-    q.setValue("interfaceScale", uiScale);
+    q.setValue("uiZoom", uiScale);
 }
 
 namespace theme {
@@ -77,6 +85,11 @@ const Palette palettes[] = {
      {"#4c566a", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4"}},
 };
 
+// Terminal colours that stay readable on a light system background.
+const Palette lightPalette = {"light", "Light", "#ffffff", "#1f2328",
+    {"#24292f", "#cf222e", "#116329", "#4d2d00", "#0969da", "#8250df", "#1b7c83", "#6e7781"},
+    {"#57606a", "#a40e26", "#1a7f37", "#633c01", "#218bff", "#a475f9", "#3192aa", "#8c959f"}};
+
 const Palette &find(const QString &id)
 {
     for (const Palette &p : palettes) {
@@ -86,22 +99,80 @@ const Palette &find(const QString &id)
     return palettes[0];
 }
 
+SystemColors &system()
+{
+    static SystemColors colors = readSystemColors();
+    return colors;
+}
+
+QColor mix(const QColor &a, const QColor &b, qreal amount)
+{
+    return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * amount,
+                            a.greenF() + (b.greenF() - a.greenF()) * amount,
+                            a.blueF() + (b.blueF() - a.blueF()) * amount);
+}
+
+// Everything a theme defines, before hue and brightness.
+struct Colors {
+    QColor background, foreground, panel, accent;
+    const Palette *ansi;
+};
+
+Colors colorsFor(const QString &id)
+{
+    Colors c;
+    if (id != "system") {
+        c.ansi = &find(id);
+        c.background = QColor(c.ansi->background);
+        c.foreground = QColor(c.ansi->foreground);
+        c.accent = QColor(c.ansi->normal[4]);
+    } else {
+        const SystemColors &s = system();
+        c.ansi = s.dark ? &palettes[0] : &lightPalette;
+        c.background = s.background.isValid() ? s.background : QColor(c.ansi->background);
+        c.foreground = s.foreground.isValid() ? s.foreground : QColor(c.ansi->foreground);
+        c.panel = s.panel;
+        c.accent = s.accent.isValid() ? s.accent : QColor(c.ansi->normal[4]);
+    }
+    if (!c.panel.isValid())
+        c.panel = mix(c.background, c.foreground, 0.05);
+    return c;
+}
+
+QColor currentIconColor("#8b949e");
+
 } // namespace
-
-static int uiScale = 120;
-
-void setUiScale(int percent) { uiScale = percent; }
-int px(int length) { return qMax(length ? 1 : 0, qRound(length * uiScale / 100.0)); }
 
 QStringList ids()
 {
-    QStringList result;
+    QStringList result{"system"};
     for (const Palette &p : palettes)
         result << p.id;
     return result;
 }
 
-QString displayName(const QString &id) { return find(id).name; }
+static int uiScale = 110;
+
+void setUiScale(int percent) { uiScale = percent; }
+int px(int length) { return qMax(length ? 1 : 0, qRound(length * uiScale / 100.0)); }
+
+QString displayName(const QString &id) { return id == "system" ? "System" : find(id).name; }
+
+bool refreshSystemColors()
+{
+    const SystemColors now = readSystemColors();
+    if (now == system())
+        return false;
+    system() = now;
+    return true;
+}
+
+QColor iconColor() { return currentIconColor; }
+
+QColor accentColor(const Settings &s)
+{
+    return adjust(colorsFor(s.theme).accent, s.hue, 100);
+}
 
 QColor adjust(const QColor &color, int hue, int brightness)
 {
@@ -124,27 +195,30 @@ QString fontFamily(const QString &wanted)
 QString colorSchemeFile(const Settings &s)
 {
     static QTemporaryDir dir;
+    const Colors colors = colorsFor(s.theme);
     // The name must be unique per combination: QTermWidget caches schemes by name.
-    const QString path = dir.filePath(QStringLiteral("elve-%1-%2-%3.colorscheme")
-                                          .arg(s.theme).arg(s.hue).arg(s.brightness));
+    const QString path = dir.filePath(
+        QStringLiteral("elve-%1-%2-%3-%4-%5.colorscheme")
+            .arg(s.theme).arg(s.hue).arg(s.brightness)
+            .arg(colors.background.name().mid(1), colors.foreground.name().mid(1)));
     if (QFile::exists(path))
         return path;
 
-    const Palette &p = find(s.theme);
+    const Palette &p = *colors.ansi;
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly))
         return QStringLiteral("Linux");
     QTextStream out(&file);
-    const auto entry = [&](const QString &key, const char *hex) {
-        const QColor c = adjust(QColor(hex), s.hue, s.brightness);
+    const auto entry = [&](const QString &key, const QColor &color) {
+        const QColor c = adjust(color, s.hue, s.brightness);
         out << '[' << key << "]\nColor=" << c.red() << ',' << c.green() << ',' << c.blue() << "\n\n";
     };
     for (const char *suffix : {"", "Intense", "Faint"}) {
         const bool intense = QLatin1String(suffix) == QLatin1String("Intense");
-        entry(QStringLiteral("Background") + suffix, p.background);
-        entry(QStringLiteral("Foreground") + suffix, p.foreground);
+        entry(QStringLiteral("Background") + suffix, colors.background);
+        entry(QStringLiteral("Foreground") + suffix, colors.foreground);
         for (int i = 0; i < 8; ++i)
-            entry(QStringLiteral("Color%1%2").arg(i).arg(suffix), intense ? p.bright[i] : p.normal[i]);
+            entry(QStringLiteral("Color%1%2").arg(i).arg(suffix), QColor(intense ? p.bright[i] : p.normal[i]));
     }
     out << "[General]\nDescription=Elve\nOpacity=1\n";
     return path;
@@ -152,11 +226,12 @@ QString colorSchemeFile(const Settings &s)
 
 QString styleSheet(const Settings &s)
 {
-    // The chrome keeps its own GitHub-dark palette and follows the hue slider.
-    const auto rotated = [&](const char *hex) {
-        QColor c = adjust(QColor(hex), s.hue, 100);
-        return c.name();
-    };
+    const Colors colors = colorsFor(s.theme);
+    const QColor background = adjust(colors.background, s.hue, s.brightness);
+    const QColor foreground = adjust(colors.foreground, s.hue, s.brightness);
+    const QColor panel = adjust(colors.panel, s.hue, s.brightness);
+    const QColor muted = mix(background, foreground, 0.68);
+    currentIconColor = muted;
 
     QString css = QStringLiteral(R"(
 QLabel, QPushButton, QToolButton, QLineEdit, QComboBox, QCheckBox, QMenu, QTabBar, QMessageBox {
@@ -198,7 +273,7 @@ QSplitter::handle { background: @border; }
 #page { background: @panel; }
 QScrollArea, QScrollArea > QWidget > QWidget { background: @panel; border: none; }
 QLineEdit, QComboBox { background: @base; border: 1px solid @border; border-radius: 6px; padding: 7px;
-    selection-background-color: #388bfd; }
+    selection-background-color: @accent; selection-color: @base; }
 QLineEdit:focus, QComboBox:focus { border-color: @accent; }
 QComboBox QAbstractItemView { background: @panel; border: 1px solid @border; }
 QSlider { min-height: 18px; }
@@ -226,13 +301,13 @@ QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 )");
 
     css.replace("@font", fontFamily(s.fontFamily));
-    css.replace("@text", rotated("#c9d1d9"));
-    css.replace("@muted", rotated("#8b949e"));
-    css.replace("@accent", rotated("#58a6ff"));
-    css.replace("@panel", rotated("#161b22"));
-    css.replace("@base", rotated("#0d1117"));
-    css.replace("@line", rotated("#21262d"));
-    css.replace("@border", rotated("#30363d"));
+    css.replace("@text", foreground.name());
+    css.replace("@muted", muted.name());
+    css.replace("@accent", accentColor(s).name());
+    css.replace("@panel", panel.name());
+    css.replace("@base", background.name());
+    css.replace("@line", mix(background, foreground, 0.10).name());
+    css.replace("@border", mix(background, foreground, 0.18).name());
     // Scale every length in the sheet.
     static const QRegularExpression length(QStringLiteral(R"((\d+)px)"));
     QString scaled;

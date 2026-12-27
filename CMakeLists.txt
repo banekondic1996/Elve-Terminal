@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(elve-terminal VERSION 1.2.1 LANGUAGES C CXX)
+project(elve-terminal VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,12 +9,12 @@ set(CMAKE_AUTORCC ON)
 # Use Qt 6 when its QTermWidget is installed, otherwise Qt 5.
 find_package(qtermwidget6 QUIET)
 if(qtermwidget6_FOUND)
-    find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
-    set(QT_LIBS Qt6::Widgets Qt6::Svg qtermwidget6)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets Svg DBus)
+    set(QT_LIBS Qt6::Widgets Qt6::Svg Qt6::DBus qtermwidget6)
 else()
     find_package(qtermwidget5 REQUIRED)
-    find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Svg)
-    set(QT_LIBS Qt5::Widgets Qt5::Svg qtermwidget5)
+    find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Svg DBus)
+    set(QT_LIBS Qt5::Widgets Qt5::Svg Qt5::DBus qtermwidget5)
 endif()
 
 add_library(elve-bashfiles STATIC src/BashFiles.cpp)
@@ -22,7 +22,7 @@ target_include_directories(elve-bashfiles PUBLIC src)
 target_link_libraries(elve-bashfiles PUBLIC ${QT_LIBS})
 
 add_executable(elve-terminal
-    src/main.cpp src/MainWindow.cpp src/TerminalTab.cpp src/Theme.cpp src/TabStrip.cpp src/HistoryPanel.cpp
+    src/main.cpp src/MainWindow.cpp src/TerminalTab.cpp src/Theme.cpp src/SystemColors.cpp src/TabStrip.cpp src/HistoryPanel.cpp
     src/HistoryDock.cpp src/BlurEffect.cpp
     assets/resources.qrc)
 target_link_libraries(elve-terminal PRIVATE elve-bashfiles ${QT_LIBS})

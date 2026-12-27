@@ -35,15 +35,14 @@
 #include <QVBoxLayout>
 #include <QtMath>
 
-static const QColor iconColor("#8b949e");
-
 static QString historyFile() { return QDir::home().filePath(".bash_history"); }
 static QString bashrcFile() { return QDir::home().filePath(".bashrc"); }
 
 static QToolButton *toolButton(const QString &icon, const QString &tip)
 {
     auto *button = new QToolButton;
-    button->setIcon(theme::icon(icon, iconColor));
+    button->setProperty("iconName", icon); // recoloured when the theme changes
+    button->setIcon(theme::icon(icon, theme::iconColor()));
     button->setIconSize({16, 16});
     button->setToolTip(tip);
     button->setCursor(Qt::PointingHandCursor);
@@ -112,6 +111,10 @@ MainWindow::MainWindow()
         refreshHistory();
     });
     slow->start(1000);
+
+    auto *colors = new QTimer(this);
+    connect(colors, &QTimer::timeout, this, &MainWindow::followSystemColors);
+    colors->start(2000);
 
     auto *idle = new QTimer(this);
     connect(idle, &QTimer::timeout, this, [this] {
@@ -183,7 +186,7 @@ QWidget *MainWindow::buildTopBar()
     connect(kill, &QToolButton::clicked, this, [this] { send("\x03"); focusTerminal(); });
     layout->addWidget(kill);
 
-    m_historyButton = new QPushButton(theme::icon("history", iconColor), " History");
+    m_historyButton = new QPushButton(theme::icon("history", theme::iconColor()), " History");
     m_historyButton->setObjectName("historyButton");
     m_historyButton->setCheckable(true);
     m_historyButton->setCursor(Qt::PointingHandCursor);
@@ -198,13 +201,13 @@ QWidget *MainWindow::buildTopBar()
     auto *menuButton = toolButton("menu", "Menu");
     connect(menuButton, &QToolButton::clicked, this, [this, menuButton] {
         QMenu menu(this);
-        menu.addAction(theme::icon("window", iconColor), "New Window", this,
+        menu.addAction(theme::icon("window", theme::iconColor()), "New Window", this,
                        [] { (new MainWindow)->show(); });
-        menu.addAction(theme::icon("file", iconColor), "Create .history file", this,
+        menu.addAction(theme::icon("file", theme::iconColor()), "Create .history file", this,
                        [this] { createFolderHistory(); });
-        menu.addAction(theme::icon("edit", iconColor), "Control Aliases", this,
+        menu.addAction(theme::icon("edit", theme::iconColor()), "Control Aliases", this,
                        [this] { loadAliases(); showPage(AliasPage); });
-        menu.addAction(theme::icon("settings", iconColor), "Settings", this,
+        menu.addAction(theme::icon("settings", theme::iconColor()), "Settings", this,
                        [this] { showPage(SettingsPage); });
         menu.exec(menuButton->mapToGlobal(QPoint(menuButton->width() - menu.sizeHint().width(),
                                            menuButton->height() + 5)));
@@ -530,7 +533,7 @@ void MainWindow::runCommand(QString command)
     command = command.trimmed();
     if (command.isEmpty())
         return;
-    for (const char *manager : {"pacman ", "apt-get ", "apt ", "dnf "}) {
+    for (const char *manager : {"pacman ", "apt ", "dnf ", "zypper "}) {
         if (command.startsWith(QLatin1String(manager))) {
             command.prepend("sudo ");
             break;
@@ -576,15 +579,14 @@ void MainWindow::showTerminalMenu(Pane *pane, const QPoint &pos)
         for (QString &word : words)
             word = bashfiles::shellQuote(word);
         const QString packages = words.join(' ');
-        const auto install = [&](const char *label, const QString &command) {
-            menu.addAction(label, this, [this, command, packages] {
-                runCommand(command + ' ' + packages);
+        const bashfiles::PackageManager manager = bashfiles::packageManager(
+            "/etc/os-release",
+            [](const QString &program) { return !QStandardPaths::findExecutable(program).isEmpty(); });
+        if (!manager.command.isEmpty()) {
+            menu.addAction("Install with " + manager.name, this, [this, manager, packages] {
+                runCommand(manager.command + ' ' + packages);
             });
-        };
-        install("Install with pacman", "sudo pacman -S");
-        install("Install with yay", "yay -S");
-        install("Install with apt-get", "sudo apt-get install");
-        install("Install with dnf", "sudo dnf install");
+        }
         menu.addSeparator();
         menu.addAction("Web Search", this, [selection] {
             QUrl url("https://www.google.com/search");
@@ -760,7 +762,7 @@ void MainWindow::applySettings()
     theme::setUiScale(m_settings.uiScale);
     setStyleSheet(theme::styleSheet(m_settings));
     static_cast<RippleTabBar *>(m_tabs)->setRippleColor(
-        theme::adjust(QColor("#58a6ff"), m_settings.hue, 100));
+        theme::accentColor(m_settings));
     for (int i = 0; i < m_terminals->count(); ++i) {
         for (Pane *pane : tabAt(i)->panes())
             pane->apply(m_settings);
@@ -771,6 +773,17 @@ void MainWindow::applySettings()
     updateBlur();
 }
 
+void MainWindow::followSystemColors()
+{
+    if (m_settings.theme != "system" || !theme::refreshSystemColors())
+        return;
+    const auto windows = QApplication::topLevelWidgets();
+    for (QWidget *widget : windows) {
+        if (auto *window = qobject_cast<MainWindow *>(widget))
+            window->applySettings();
+    }
+}
+
 // Sizes set in code; the stylesheet scales its own.
 void MainWindow::applyScale()
 {
@@ -778,9 +791,14 @@ void MainWindow::applyScale()
     m_topBar->setFixedHeight(px(42));
     const auto buttons = findChildren<QToolButton *>();
     for (QToolButton *button : buttons) {
-        if (!button->objectName().startsWith("close"))
-            button->setIconSize({px(16), px(16)});
+        if (button->objectName().startsWith("close"))
+            continue;
+        button->setIconSize({px(16), px(16)});
+        const QString name = button->property("iconName").toString();
+        if (!name.isEmpty())
+            button->setIcon(theme::icon(name, theme::iconColor()));
     }
+    m_historyButton->setIcon(theme::icon("history", theme::iconColor()));
     m_historyButton->setIconSize({px(16), px(16)});
     m_historyButton->setFixedHeight(px(30));
     m_strip->applyScale();

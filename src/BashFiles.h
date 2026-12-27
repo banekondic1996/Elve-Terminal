@@ -4,6 +4,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <functional>
+
 namespace bashfiles {
 
 struct Alias {
@@ -37,6 +39,14 @@ bool writeShellRc(const QString &rcPath, const QString &listPath);
 
 // Sent to an idle shell to make it re-check which history file to use.
 inline const char *reloadHistorySequence = "\x1b[27;99~";
+
+struct PackageManager {
+    QString name;
+    QString command; // empty if none was recognised
+};
+// The one install command that fits this system.
+PackageManager packageManager(const QString &osReleasePath,
+                              const std::function<bool(const QString &)> &hasProgram);
 
 bool isValidAliasName(const QString &name);
 

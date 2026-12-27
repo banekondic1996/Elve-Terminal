@@ -185,6 +185,46 @@ fi
     return out.open(QIODevice::WriteOnly) && out.write(data) == data.size() && out.commit();
 }
 
+PackageManager packageManager(const QString &osReleasePath,
+                              const std::function<bool(const QString &)> &hasProgram)
+{
+    // ID, then ID_LIKE for derivatives (Manjaro is like arch, Mint like ubuntu, ...).
+    QString id, like;
+    QFile file(osReleasePath);
+    if (file.open(QIODevice::ReadOnly)) {
+        const QStringList lines = QString::fromUtf8(file.readAll()).split('\n');
+        for (const QString &line : lines) {
+            QString value = line.section('=', 1).trimmed();
+            value.remove('"').remove('\'');
+            if (line.startsWith("ID="))
+                id = value;
+            else if (line.startsWith("ID_LIKE="))
+                like = value;
+        }
+    }
+    const PackageManager yay{"yay", "yay -S"}, pacman{"pacman", "sudo pacman -S"},
+        apt{"apt", "sudo apt install"}, dnf{"dnf", "sudo dnf install"},
+        zypper{"zypper", "sudo zypper install"};
+
+    const QStringList family = (id + ' ' + like).split(' ');
+    for (const QString &os : family) {
+        if (os == "arch")
+            return hasProgram("yay") ? yay : pacman; // yay also covers the AUR
+        if (os == "debian" || os == "ubuntu")
+            return apt;
+        if (os == "fedora" || os == "rhel")
+            return dnf;
+        if (os.contains("suse"))
+            return zypper;
+    }
+    // Unknown system: whatever is installed.
+    for (const PackageManager &m : {yay, pacman, apt, dnf, zypper}) {
+        if (hasProgram(m.name))
+            return m;
+    }
+    return {};
+}
+
 QVector<Alias> readAliases(const QString &bashrcPath)
 {
     QVector<Alias> result;

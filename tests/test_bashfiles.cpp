@@ -92,6 +92,19 @@ int main()
     CHECK(historyFileFor(project, list, "global") == project + "/.history");
     CHECK(get(project + "/.history") == "planted\n");
 
+    const QString os = dir.filePath("os-release");
+    const auto none = [](const QString &) { return false; };
+    const auto withYay = [](const QString &p) { return p == "yay"; };
+    put(os, "NAME=\"Arch Linux\"\nID=arch\n");
+    CHECK(packageManager(os, none).command == "sudo pacman -S");
+    CHECK(packageManager(os, withYay).command == "yay -S");
+    put(os, "ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n");
+    CHECK(packageManager(os, withYay).command == "sudo apt install");
+    put(os, "ID=fedora\n");
+    CHECK(packageManager(os, none).name == "dnf");
+    put(os, "ID=something\n");
+    CHECK(packageManager(os, none).command.isEmpty());
+
     CHECK(shellQuote("firefox") == "firefox");
     CHECK(shellQuote("x;rm") == "'x;rm'");
     std::puts("ok");

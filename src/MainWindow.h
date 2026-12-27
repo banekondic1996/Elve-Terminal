@@ -59,6 +59,7 @@ private:
     void saveAliases();
 
     void applySettings();
+    void followSystemColors();
     void settingsChanged();
     void applyScale();
     void updateBlur();

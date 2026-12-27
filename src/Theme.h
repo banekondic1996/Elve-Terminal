@@ -8,7 +8,7 @@
 struct Settings {
     QString fontFamily = QStringLiteral("Consolas");
     int fontSize = 14;
-    QString theme = QStringLiteral("github-dark");
+    QString theme = QStringLiteral("system");
     int hue = 0;
     int brightness = 100;
     int opacity = 100;
@@ -16,7 +16,7 @@ struct Settings {
     bool showInputBox = false;
     bool autoHideHistory = false;
     bool blur = true;
-    int uiScale = 120; // percent; the terminal font has its own size
+    int uiScale = 110; // percent; the terminal font has its own size
 
     static Settings load();
     void save() const;
@@ -29,6 +29,11 @@ int px(int length);
 QStringList ids();
 QString displayName(const QString &id);
 QColor adjust(const QColor &color, int hue, int brightness);
+// Re-reads the desktop's colour scheme; true if it changed since the last call.
+bool refreshSystemColors();
+// Colour for line icons in the current theme (set by styleSheet()).
+QColor iconColor();
+QColor accentColor(const Settings &s);
 // `wanted` if it is installed, otherwise the closest available monospace font.
 QString fontFamily(const QString &wanted);
 // Writes a QTermWidget .colorscheme file for these settings and returns its path.

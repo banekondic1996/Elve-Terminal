@@ -55,7 +55,7 @@ void RippleTabBar::paintEvent(QPaintEvent *event)
 CloseButton::CloseButton()
 {
     setObjectName("closeTab");
-    setIcon(theme::icon("clear", QColor("#8b949e")));
+    setIcon(theme::icon("clear", theme::iconColor()));
     applyScale();
     setToolTip("Close tab");
     setCursor(Qt::PointingHandCursor);
@@ -64,6 +64,7 @@ CloseButton::CloseButton()
 
 void CloseButton::applyScale()
 {
+    setIcon(theme::icon("clear", theme::iconColor()));
     setIconSize({theme::px(11), theme::px(11)});
     setFixedSize(theme::px(18), theme::px(18));
 }
@@ -73,7 +74,7 @@ bool CloseButton::event(QEvent *event)
     if (event->type() == QEvent::Enter)
         setIcon(theme::icon("clear", Qt::white));
     else if (event->type() == QEvent::Leave)
-        setIcon(theme::icon("clear", QColor("#8b949e")));
+        setIcon(theme::icon("clear", theme::iconColor()));
     return QToolButton::event(event);
 }
 
