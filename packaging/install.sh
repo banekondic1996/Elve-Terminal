@@ -29,6 +29,11 @@ image=$here/Elve_Terminal-x86_64.AppImage
 [ -f "$image" ] || { echo "Put install.sh next to Elve_Terminal-x86_64.AppImage" >&2; exit 1; }
 
 mkdir -p "$HOME/.local/bin" "$data/applications"
+# Remove the app under its other name (its settings are imported on first start).
+rm -f "$HOME/.local/bin/banana-terminal" "$data/applications/banana-terminal.desktop"
+for size in 16 32 48 64 128 256 512; do
+    rm -f "$icons/${size}x${size}/apps/banana-terminal.png"
+done
 install -m 755 "$image" "$target"
 
 tmp=$(mktemp -d)

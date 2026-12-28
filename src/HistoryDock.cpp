@@ -103,7 +103,7 @@ void HistoryDock::checkHover()
                          && m_panel->rect().contains(m_panel->mapFromGlobal(QCursor::pos()));
     if (hovered || QApplication::activePopupWidget() || QWidget::mouseGrabber() == m_grip) {
         m_away.restart();
-    } else if (m_away.elapsed() >= 2000) {
+    } else if (m_away.elapsed() >= 1000) {
         m_timer.stop();
         m_panel->hide();
     }

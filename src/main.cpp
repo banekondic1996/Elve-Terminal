@@ -3,9 +3,13 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QFileInfo>
+#include <QFile>
 #include <QFontDatabase>
 #include <QIcon>
 #include <QProcess>
+#include <QSettings>
+#include <QStandardPaths>
 
 #include <algorithm>
 
@@ -43,6 +47,33 @@ static void prepareAppImage()
     }
 }
 
+// The app was briefly called Banana Terminal: bring back settings changed there.
+static void importBananaSettings()
+{
+    QString path;
+    {
+        const QSettings banana("banana", "banana-terminal");
+        const auto keys = banana.allKeys();
+        if (keys.isEmpty())
+            return;
+        QSettings current;
+        for (const QString &key : keys)
+            current.setValue(key, banana.value(key));
+        path = banana.fileName();
+    }
+    const QString list = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
+                         + "/history-dirs";
+    const QString bananaList =
+        QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + "/banana/banana-terminal/history-dirs";
+    if (QFile::exists(bananaList)) {
+        QDir().mkpath(QFileInfo(list).path());
+        QFile::remove(list);
+        QFile::copy(bananaList, list);
+    }
+    QFile::remove(path); // once only
+}
+
 int main(int argc, char *argv[])
 {
     // Qt 5 often runs through XWayland. Blur needs a native Wayland window, so ask
@@ -56,7 +87,9 @@ int main(int argc, char *argv[])
         qunsetenv("QT_QPA_PLATFORM"); // not for the programs run in the terminal
     QApplication::setOrganizationName("elve");
     QApplication::setApplicationName("elve-terminal");
+    QApplication::setApplicationDisplayName("Elve Terminal");
     QApplication::setDesktopFileName("elve-terminal");
+    importBananaSettings();
 
     prepareAppImage();
 

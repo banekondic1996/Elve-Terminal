@@ -10,9 +10,11 @@
 #include <QComboBox>
 #include <QDataStream>
 #include <QDesktopServices>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileDialog>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
@@ -21,6 +23,8 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QProcess>
+#include <QSaveFile>
+#include <QShortcut>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
@@ -57,7 +61,7 @@ static QWidget *named(QWidget *widget, const char *name)
     return widget;
 }
 
-MainWindow::MainWindow()
+MainWindow::MainWindow(TerminalTab *adopt)
     : m_settings(Settings::load())
 {
     theme::setUiScale(m_settings.uiScale);
@@ -129,8 +133,18 @@ MainWindow::MainWindow()
     idle->start(200);
 
     m_blur = new BlurEffect(this);
+
+    auto *search = new QShortcut(QKeySequence("Ctrl+Shift+F"), this);
+    connect(search, &QShortcut::activated, this, [this] {
+        if (m_pages->currentIndex() == Terminals && currentPane())
+            currentPane()->toggleSearch();
+    });
+
     applySettings();
-    addTab();
+    if (adopt)
+        attachTab(adopt);
+    else
+        addTab();
 }
 
 QWidget *MainWindow::buildTopBar()
@@ -153,6 +167,8 @@ QWidget *MainWindow::buildTopBar()
         refreshHistory();
         focusTerminal();
     });
+    m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_tabs, &QWidget::customContextMenuRequested, this, &MainWindow::showTabMenu);
     layout->addWidget(m_strip, 1);
 
     m_passwordButton = toolButton("lock", "Quick Password (right-click to change)");
@@ -203,6 +219,8 @@ QWidget *MainWindow::buildTopBar()
         QMenu menu(this);
         menu.addAction(theme::icon("window", theme::iconColor()), "New Window", this,
                        [] { (new MainWindow)->show(); });
+        menu.addAction(theme::icon("save", theme::iconColor()), "Save output as", this,
+                       [this] { saveOutput(); });
         menu.addAction(theme::icon("file", theme::iconColor()), "Create .history file", this,
                        [this] { createFolderHistory(); });
         menu.addAction(theme::icon("edit", theme::iconColor()), "Control Aliases", this,
@@ -443,7 +461,11 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 void MainWindow::addTab()
 {
     TerminalTab *last = tabAt(m_terminals->count() - 1);
-    auto *tab = new TerminalTab(last ? last->directory() : QDir::homePath(), m_settings);
+    attachTab(new TerminalTab(last ? last->directory() : QDir::homePath(), m_settings));
+}
+
+void MainWindow::attachTab(TerminalTab *tab)
+{
     connect(tab, &TerminalTab::menuRequested, this, &MainWindow::showTerminalMenu);
     connect(tab, &TerminalTab::emptied, this, &MainWindow::closeTab);
     m_terminals->addWidget(tab);
@@ -456,6 +478,78 @@ void MainWindow::addTab()
     showPage(Terminals);
     refreshTabNames();
     refreshHistory();
+}
+
+// Moves a tab, with its shells still running, into a window of its own.
+void MainWindow::detachTab(int index)
+{
+    if (index < 0 || m_tabs->count() < 2)
+        return;
+    auto *tab = static_cast<TerminalTab *>(m_tabs->tabData(index).value<QWidget *>());
+    disconnect(tab, nullptr, this, nullptr);
+    m_terminals->removeWidget(tab);
+    m_tabs->removeTab(index);
+    refreshTabNames();
+
+    auto *window = new MainWindow(tab);
+    window->resize(size());
+    window->show();
+    window->activateWindow();
+    window->focusTerminal();
+}
+
+void MainWindow::showTabMenu(const QPoint &pos)
+{
+    const int index = m_tabs->tabAt(pos);
+    if (index < 0)
+        return;
+    QPointer<QWidget> tab = m_tabs->tabData(index).value<QWidget *>();
+    QMenu menu(this);
+    QAction *detach = menu.addAction(theme::icon("window", theme::iconColor()), "Detach Tab", this,
+                                     [this, tab] {
+        // Look the tab up again: it may have closed while the menu was open.
+        for (int i = 0; tab && i < m_tabs->count(); ++i) {
+            if (m_tabs->tabData(i).value<QWidget *>() == tab) {
+                detachTab(i);
+                return;
+            }
+        }
+    });
+    detach->setEnabled(m_tabs->count() > 1);
+    menu.exec(m_tabs->mapToGlobal(pos));
+}
+
+void MainWindow::saveOutput()
+{
+    QPointer<Pane> pane = currentPane();
+    if (!pane)
+        return;
+    const QString suggestion = QDir(pane->currentDirectory()).filePath(
+        "terminal-output-" + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss") + ".txt");
+    const QString textFilter = "Text file (*.txt)", htmlFilter = "HTML page (*.html)";
+    QString filter = textFilter;
+    QString path = QFileDialog::getSaveFileName(this, "Save output as", suggestion,
+                                                textFilter + ";;" + htmlFilter, &filter);
+    if (path.isEmpty() || !pane)
+        return;
+
+    // The name's ending decides; without one, the chosen file type does.
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    bool html = suffix == "html" || suffix == "htm";
+    if (filter == htmlFilter && suffix == "txt" && path == suggestion) {
+        path.chop(3);
+        path += "html";
+        html = true;
+    } else if (suffix.isEmpty()) {
+        html = filter == htmlFilter;
+        path += html ? ".html" : ".txt";
+    }
+
+    QSaveFile file(path);
+    const QByteArray data = pane->output(html, m_settings);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+        QMessageBox::warning(this, "Could not save the output", file.errorString());
+    focusTerminal();
 }
 
 void MainWindow::closeTab(TerminalTab *tab)
@@ -769,6 +863,7 @@ void MainWindow::applySettings()
     }
     m_inputBar->setVisible(m_settings.showInputBox);
     m_dock->setAutoHide(m_settings.autoHideHistory);
+    m_blur->setTitleBarPalette(theme::titleBarScheme(m_settings));
     applyScale();
     updateBlur();
 }
@@ -828,6 +923,7 @@ void MainWindow::updateBlur()
         if (m_settings.blur && m_settings.opacity < 100 && m_terminals->isVisible())
             area = QRect(m_terminals->mapTo(this, QPoint()), m_terminals->size());
         m_blur->setArea(area);
+        m_blur->setTitleBarPalette(theme::titleBarScheme(m_settings));
     });
 }
 

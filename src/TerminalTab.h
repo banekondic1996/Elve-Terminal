@@ -20,6 +20,9 @@ public:
 
     void apply(const Settings &settings);
     void reloadHistory();
+    void toggleSearch();
+    // Everything in the scrollback and on screen. `html` keeps the colours.
+    QByteArray output(bool html, const Settings &settings);
     // Shows a close button in the corner (used while the tab is split).
     void setClosable(bool closable);
     QString currentDirectory();

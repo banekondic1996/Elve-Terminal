@@ -1,4 +1,5 @@
-// Background blur on Wayland through ext-background-effect-v1.
+// Wayland extras for a window: background blur (ext-background-effect-v1) and
+// the title bar colours on KDE (org_kde_kwin_server_decoration_palette).
 #pragma once
 #include <QObject>
 #include <QRect>
@@ -18,6 +19,8 @@ public:
     QString unavailableReason();
     // Blur behind `area` (window coordinates). An empty rectangle removes the blur.
     void setArea(const QRect &area);
+    // Colours the KWin title bar from a .colors file; empty restores the default.
+    void setTitleBarPalette(const QString &path);
 
 private:
     struct Private;

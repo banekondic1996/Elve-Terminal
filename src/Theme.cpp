@@ -65,6 +65,8 @@ struct Palette {
     const char *foreground;
     const char *normal[8];
     const char *bright[8];
+    const char *panel = nullptr;  // top bar and side panels, if not derived
+    const char *accent = nullptr; // highlights, if not the blue above
 };
 
 const Palette palettes[] = {
@@ -83,6 +85,11 @@ const Palette palettes[] = {
     {"nord", "Nord", "#2e3440", "#d8dee9",
      {"#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0"},
      {"#4c566a", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4"}},
+    // Black on yellow. Bold text (the prompt, folder names) stays near black.
+    {"banana", "Banana", "#ffe100", "#111111",
+     {"#3a3f45", "#a51d16", "#3cb371", "#6b5200", "#6fc6dc", "#7b2d8b", "#00695c", "#4a4a4a"},
+     {"#2b2f33", "#8c100b", "#14532d", "#4a3800", "#111111", "#4a1259", "#004d40", "#111111"},
+     "#efd100", "#111111"},
 };
 
 // Terminal colours that stay readable on a light system background.
@@ -125,7 +132,9 @@ Colors colorsFor(const QString &id)
         c.ansi = &find(id);
         c.background = QColor(c.ansi->background);
         c.foreground = QColor(c.ansi->foreground);
-        c.accent = QColor(c.ansi->normal[4]);
+        c.accent = QColor(c.ansi->accent ? c.ansi->accent : c.ansi->normal[4]);
+        if (c.ansi->panel)
+            c.panel = QColor(c.ansi->panel);
     } else {
         const SystemColors &s = system();
         c.ansi = s.dark ? &palettes[0] : &lightPalette;
@@ -224,13 +233,61 @@ QString colorSchemeFile(const Settings &s)
     return path;
 }
 
+QString titleBarScheme(const Settings &s)
+{
+    if (s.theme == "system")
+        return {}; // the desktop's own title bar already matches
+    static QTemporaryDir dir;
+    const Colors colors = colorsFor(s.theme);
+    const QColor panel = adjust(colors.panel, s.hue, s.brightness);
+    const QColor text = adjust(colors.foreground, s.hue, s.brightness);
+    const QString path = dir.filePath(
+        QStringLiteral("elve-%1-%2.colors").arg(panel.name().mid(1), text.name().mid(1)));
+    if (QFile::exists(path))
+        return path;
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return {};
+    const auto rgb = [](const QColor &c) {
+        return QStringLiteral("%1,%2,%3").arg(c.red()).arg(c.green()).arg(c.blue());
+    };
+    QTextStream out(&file);
+    out << "[General]\nName=Elve Terminal\n\n[WM]\n";
+    for (const char *state : {"active", "inactive"})
+        out << state << "Background=" << rgb(panel) << '\n'
+            << state << "Foreground=" << rgb(text) << '\n';
+    for (const char *group : {"Header", "Window"})
+        out << "\n[Colors:" << group << "]\nBackgroundNormal=" << rgb(panel)
+            << "\nForegroundNormal=" << rgb(text) << '\n';
+    return path;
+}
+
+QString htmlPage(const QString &body, const Settings &s)
+{
+    const Colors colors = colorsFor(s.theme);
+    QString page = QStringLiteral(
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+        "<title>Terminal output</title>\n<style>\n"
+        "body { margin: 0; padding: 16px; background: @bg; color: @fg; }\n"
+        "pre { margin: 0; white-space: pre; line-height: 1.25; font-size: @sizepx;\n"
+        "      font-family: \"@font\", Consolas, \"DejaVu Sans Mono\", monospace; }\n"
+        "</style>\n</head>\n<body>\n<pre>");
+    page.replace("@bg", adjust(colors.background, s.hue, s.brightness).name());
+    page.replace("@fg", adjust(colors.foreground, s.hue, s.brightness).name());
+    page.replace("@size", QString::number(s.fontSize));
+    page.replace("@font", fontFamily(s.fontFamily));
+    return page + body + "</pre>\n</body>\n</html>\n"; // body last: it may contain "@..."
+}
+
 QString styleSheet(const Settings &s)
 {
     const Colors colors = colorsFor(s.theme);
     const QColor background = adjust(colors.background, s.hue, s.brightness);
     const QColor foreground = adjust(colors.foreground, s.hue, s.brightness);
     const QColor panel = adjust(colors.panel, s.hue, s.brightness);
-    const QColor muted = mix(background, foreground, 0.68);
+    // Themes with their own panel colour (Banana) keep icons and labels solid.
+    const bool solid = colors.ansi && colors.ansi->panel;
+    const QColor muted = solid ? foreground : mix(background, foreground, 0.68);
     currentIconColor = muted;
 
     QString css = QStringLiteral(R"(
@@ -238,14 +295,17 @@ QLabel, QPushButton, QToolButton, QLineEdit, QComboBox, QCheckBox, QMenu, QTabBa
     color: @text; font-family: "@font"; font-size: 14px; }
 #topBar { background: @panel; border-bottom: 2px solid @line; }
 QTabBar { background: transparent; }
-QTabBar::tab { background: @base; color: @muted; border: none; border-bottom: 2px solid transparent;
+QTabBar::tab { background: @base; color: @idletab; border: none; border-bottom: 2px solid transparent;
     border-top-left-radius: 4px; border-top-right-radius: 4px; padding: 0 6px 0 10px; margin: 3px 2px 0 0;
     height: 34px; min-width: 100px; max-width: 200px; font-size: 12px; }
-QTabBar::tab:selected { color: @accent; border-bottom: 2px solid @accent; }
+QTabBar::tab:selected { color: @activetab; border-bottom: 2px solid @accent; }
 QTabBar::tab:hover:!selected { color: @text; background: @panel; }
 QToolButton { background: transparent; border: none; border-radius: 4px; padding: 6px 8px; color: @muted; }
 QToolButton:hover { background: @line; color: @accent; }
 QToolButton:checked { color: @accent; background: @line; }
+SearchBar { background: @panel; color: @text; }
+QTreeView, QListView, QHeaderView::section { background: @base; color: @text; border: none;
+    selection-background-color: @accent; selection-color: @base; }
 QToolButton#password[saved="true"] { background: #238636; }
 QToolButton#closeTab { padding: 0; border-radius: 4px; }
 QToolButton#closeTab:hover { background: #da3633; }
@@ -303,6 +363,9 @@ QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
     css.replace("@font", fontFamily(s.fontFamily));
     css.replace("@text", foreground.name());
     css.replace("@muted", muted.name());
+    // The open tab has the strongest text there is; the others are dimmed.
+    css.replace("@activetab", background.lightness() < 128 ? "#ffffff" : "#000000");
+    css.replace("@idletab", mix(background, foreground, 0.55).name());
     css.replace("@accent", accentColor(s).name());
     css.replace("@panel", panel.name());
     css.replace("@base", background.name());
@@ -334,6 +397,9 @@ QIcon icon(const QString &name, const QColor &color)
         {"left", R"(<path d="M15 5l-7 7 7 7"/>)"},
         {"right", R"(<path d="M9 5l7 7-7 7"/>)"},
         {"file", R"(<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M12 12v6M9 15h6"/>)"},
+        {"up", R"(<path d="M5 15l7-7 7 7"/>)"},
+        {"down", R"(<path d="M5 9l7 7 7-7"/>)"},
+        {"save", R"(<path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2zM17 21v-8H7v8M7 3v5h8"/>)"},
         {"window", R"(<rect x="3" y="3" width="18" height="18" rx="2"/>)"},
         {"edit", R"(<path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4z"/>)"},
         {"settings", R"(<circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 6v6M5.6 5.6l4.2 4.2m4.4 4.4l4.2 4.2M1 12h6m6 0h6M5.6 18.4l4.2-4.2m4.4-4.4l4.2-4.2"/>)"},

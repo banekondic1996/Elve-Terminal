@@ -8,6 +8,7 @@
 #include <qpa/qplatformnativeinterface.h>
 #include <wayland-client.h>
 #include "ext-background-effect-v1-client-protocol.h"
+#include "server-decoration-palette-client-protocol.h"
 #include <cstring>
 
 namespace {
@@ -16,6 +17,7 @@ struct Globals {
     wl_compositor *compositor = nullptr;
     ext_background_effect_manager_v1 *manager = nullptr;
     uint32_t capabilities = 0;
+    org_kde_kwin_server_decoration_palette_manager *palettes = nullptr;
     bool offered = false;
     bool bind = true;
 };
@@ -36,6 +38,11 @@ void onGlobal(void *data, wl_registry *registry, uint32_t name, const char *inte
         g->manager = static_cast<ext_background_effect_manager_v1 *>(
             wl_registry_bind(registry, name, &ext_background_effect_manager_v1_interface, 1));
         ext_background_effect_manager_v1_add_listener(g->manager, &managerListener, g);
+    } else if (g->bind
+               && !std::strcmp(interface,
+                               org_kde_kwin_server_decoration_palette_manager_interface.name)) {
+        g->palettes = static_cast<org_kde_kwin_server_decoration_palette_manager *>(wl_registry_bind(
+            registry, name, &org_kde_kwin_server_decoration_palette_manager_interface, 1));
     } else if (g->bind && !std::strcmp(interface, wl_compositor_interface.name)) {
         g->compositor = static_cast<wl_compositor *>(
             wl_registry_bind(registry, name, &wl_compositor_interface, 1));
@@ -54,6 +61,9 @@ struct BlurEffect::Private {
     ext_background_effect_surface_v1 *effect = nullptr;
     wl_surface *surface = nullptr;
     QRect sent; // last region given to the compositor
+    org_kde_kwin_server_decoration_palette *palette = nullptr;
+    wl_surface *paletteSurface = nullptr;
+    QString paletteSent;
 };
 
 bool BlurEffect::compositorHasProtocol()
@@ -96,6 +106,10 @@ BlurEffect::~BlurEffect()
     if (d->display && !QCoreApplication::closingDown()) {
         if (d->effect)
             ext_background_effect_surface_v1_destroy(d->effect);
+        if (d->palette)
+            org_kde_kwin_server_decoration_palette_release(d->palette);
+        if (d->globals.palettes)
+            org_kde_kwin_server_decoration_palette_manager_destroy(d->globals.palettes);
         if (d->globals.manager)
             ext_background_effect_manager_v1_destroy(d->globals.manager);
         if (d->globals.compositor)
@@ -158,6 +172,29 @@ void BlurEffect::setArea(const QRect &area)
     m_window->update(); // the region takes effect with the next surface commit
 }
 
+void BlurEffect::setTitleBarPalette(const QString &path)
+{
+    if (!d->display || !d->globals.palettes || !m_window->windowHandle())
+        return;
+    auto *surface = static_cast<wl_surface *>(
+        QGuiApplication::platformNativeInterface()->nativeResourceForWindow("surface",
+                                                                           m_window->windowHandle()));
+    if (surface != d->paletteSurface) {
+        if (d->palette)
+            org_kde_kwin_server_decoration_palette_release(d->palette);
+        d->palette = nullptr;
+        d->paletteSurface = surface;
+        d->paletteSent.clear();
+    }
+    if (!surface || path == d->paletteSent)
+        return;
+    if (!d->palette)
+        d->palette = org_kde_kwin_server_decoration_palette_manager_create(d->globals.palettes,
+                                                                          surface);
+    org_kde_kwin_server_decoration_palette_set_palette(d->palette, path.toUtf8().constData());
+    d->paletteSent = path;
+}
+
 #else // built without Wayland support
 
 struct BlurEffect::Private {};
@@ -166,5 +203,6 @@ BlurEffect::BlurEffect(QWidget *window) : QObject(window), m_window(window), d(n
 BlurEffect::~BlurEffect() = default;
 QString BlurEffect::unavailableReason() { return QStringLiteral("This build has no Wayland support."); }
 void BlurEffect::setArea(const QRect &) {}
+void BlurEffect::setTitleBarPalette(const QString &) {}
 
 #endif

@@ -3,6 +3,8 @@
 #include "TabStrip.h"
 
 #include <QApplication>
+#include <QBuffer>
+#include <QLayout>
 #include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDesktopServices>
@@ -12,6 +14,7 @@
 #include <QMimeData>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QToolButton>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -62,8 +65,14 @@ Pane::Pane(const QString &directory, const Settings &settings, QWidget *parent)
 
     // The inner display widget receives the mouse and drop events.
     const auto children = findChildren<QWidget *>();
-    for (QWidget *child : children)
-        child->installEventFilter(this);
+    for (QWidget *child : children) {
+        // The search bar keeps its own right-click menu.
+        bool inSearchBar = false;
+        for (QWidget *w = child; w && w != this; w = w->parentWidget())
+            inSearchBar = inSearchBar || w->inherits("SearchBar");
+        if (!inSearchBar)
+            child->installEventFilter(this);
+    }
 
     // Created after the event filters above, which are only for the terminal itself.
     m_close = new CloseButton;
@@ -131,6 +140,60 @@ void Pane::reloadHistory()
     const int foreground = getForegroundProcessId();
     if (foreground <= 0 || foreground == getShellPID())
         sendText(QString::fromLatin1(bashfiles::reloadHistorySequence));
+}
+
+void Pane::toggleSearch()
+{
+    toggleShowSearchBar();
+    QWidget *bar = nullptr;
+    const auto children = findChildren<QWidget *>();
+    for (QWidget *child : children) {
+        if (child->inherits("SearchBar"))
+            bar = child;
+    }
+    if (bar) { // a plain widget only paints its style sheet background with this
+        bar->setAttribute(Qt::WA_StyledBackground);
+        if (QLayout *layout = bar->parentWidget()->layout())
+            layout->setSpacing(0); // no see-through gap above the bar
+    }
+    if (bar && bar->isHidden()) {
+        focusTerminal();
+        return;
+    }
+    // QTermWidget takes these icons from the desktop theme, which may lack them.
+    const std::pair<const char *, const char *> buttons[] = {{"closeButton", "clear"},
+                                                             {"findPreviousButton", "up"},
+                                                             {"findNextButton", "down"},
+                                                             {"optionsButton", "settings"}};
+    for (const auto &[name, icon] : buttons) {
+        if (auto *button = findChild<QToolButton *>(QString::fromLatin1(name)))
+            button->setIcon(theme::icon(QString::fromLatin1(icon), theme::iconColor()));
+    }
+}
+
+QByteArray Pane::output(bool html, const Settings &s)
+{
+    QByteArray data;
+    QBuffer buffer(&data);
+    buffer.open(QIODevice::WriteOnly);
+#ifdef QTERMWIDGET_HAS_HTML_EXPORT
+    if (html)
+        saveHistoryAsHtml(&buffer);
+    else
+#endif
+        saveHistory(&buffer);
+    buffer.close();
+
+    QString text = QString::fromUtf8(data);
+    while (text.endsWith('\n') || text.endsWith(' '))
+        text.chop(1);
+    text += '\n';
+    if (!html)
+        return text.toUtf8();
+#ifndef QTERMWIDGET_HAS_HTML_EXPORT
+    text = text.toHtmlEscaped(); // a stock QTermWidget has no colour export
+#endif
+    return theme::htmlPage(text, s).toUtf8();
 }
 
 void Pane::focusTerminal()

@@ -20,7 +20,8 @@ class QVBoxLayout;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    MainWindow();
+    // With a tab: takes over that tab (detaching) instead of opening a new one.
+    explicit MainWindow(TerminalTab *adopt = nullptr);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -36,6 +37,10 @@ private:
     QWidget *pageHeader(const QString &title, const QString &subtitle, bool closable);
 
     void addTab();
+    void attachTab(TerminalTab *tab);
+    void detachTab(int index);
+    void showTabMenu(const QPoint &pos);
+    void saveOutput();
     void closeTab(TerminalTab *tab);
     TerminalTab *tabAt(int index) const;
     TerminalTab *currentTab() const;

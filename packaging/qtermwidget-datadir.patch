@@ -1,3 +1,115 @@
+diff --git a/lib/qtermwidget.cpp b/lib/qtermwidget.cpp
+index 07a0303..b3bcde0 100644
+--- a/lib/qtermwidget.cpp
++++ b/lib/qtermwidget.cpp
+@@ -808,6 +808,93 @@ void QTermWidget::saveHistory(QIODevice *device)
+     m_impl->m_session->emulation()->writeToStream(&decoder, 0, m_impl->m_session->emulation()->lineCount());
+ }
+ 
++namespace {
++class SpanDecoder : public Konsole::TerminalCharacterDecoder
++{
++public:
++    explicit SpanDecoder(const Konsole::ColorEntry *colors) : m_colors(colors) {}
++    void begin(QTextStream *output) override { m_output = output; }
++    void end() override { m_output = nullptr; }
++
++    void decodeLine(const Konsole::Character *const characters, int count,
++                    Konsole::LineProperty) override
++    {
++        QString style, open;
++        bool inSpan = false;
++        // Leave out the unused cells at the end of a line (a newline stays).
++        const bool newline = count > 0 && characters[count - 1].character == '\n';
++        int used = newline ? count - 1 : count;
++        const Konsole::CharacterColor plain(COLOR_SPACE_DEFAULT, DEFAULT_BACK_COLOR);
++        while (used > 0) {
++            const Konsole::Character &c = characters[used - 1];
++            if ((c.rendition & (RE_EXTENDED_CHAR | RE_UNDERLINE)) || (c.character && c.character != ' ')
++                || !(c.backgroundColor == plain))
++                break;
++            --used;
++        }
++        for (int i = 0; i < count; ++i) {
++            if (i >= used && !(newline && i == count - 1))
++                continue;
++            const Konsole::Character &c = characters[i];
++            QString text;
++            if (c.rendition & RE_EXTENDED_CHAR) {
++                ushort length = 0;
++                const ushort *chars =
++                    Konsole::ExtendedCharTable::instance.lookupExtendedChar(c.charSequence, length);
++                if (chars)
++                    text = QString::fromUtf16(reinterpret_cast<const char16_t *>(chars), length);
++            } else if (c.character) { // 0 is the second half of a wide character
++                const uint code = static_cast<uint>(c.character);
++                text = QString::fromUcs4(reinterpret_cast<const char32_t *>(&code), 1);
++            }
++            if (text == QLatin1String("\n")) {
++                if (inSpan)
++                    *m_output << "</span>";
++                inSpan = false;
++                *m_output << '\n';
++                continue;
++            }
++
++            style = QStringLiteral("color:%1;").arg(c.foregroundColor.color(m_colors).name());
++            if (!(c.backgroundColor == Konsole::CharacterColor(COLOR_SPACE_DEFAULT, DEFAULT_BACK_COLOR)))
++                style += QStringLiteral("background:%1;").arg(c.backgroundColor.color(m_colors).name());
++            if (c.rendition & RE_BOLD)
++                style += QLatin1String("font-weight:bold;");
++            if (c.rendition & RE_ITALIC)
++                style += QLatin1String("font-style:italic;");
++            if (c.rendition & RE_UNDERLINE)
++                style += QLatin1String("text-decoration:underline;");
++            if (!inSpan || style != open) {
++                if (inSpan)
++                    *m_output << "</span>";
++                *m_output << "<span style=\"" << style << "\">";
++                open = style;
++                inSpan = true;
++            }
++            *m_output << text.toHtmlEscaped();
++        }
++        if (inSpan)
++            *m_output << "</span>";
++    }
++
++private:
++    const Konsole::ColorEntry *m_colors;
++    QTextStream *m_output = nullptr;
++};
++} // namespace
++
++void QTermWidget::saveHistoryAsHtml(QIODevice *device)
++{
++    QTextStream stream(device);
++#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
++    stream.setCodec("UTF-8");
++#endif
++    SpanDecoder decoder(m_impl->m_terminalDisplay->colorTable());
++    decoder.begin(&stream);
++    m_impl->m_session->emulation()->writeToStream(&decoder, 0, m_impl->m_session->emulation()->lineCount());
++    decoder.end();
++}
++
+ void QTermWidget::setDrawLineChars(bool drawLineChars)
+ {
+     m_impl->m_terminalDisplay->setDrawLineChars(drawLineChars);
+diff --git a/lib/qtermwidget.h b/lib/qtermwidget.h
+index d7532fc..3746077 100644
+--- a/lib/qtermwidget.h
++++ b/lib/qtermwidget.h
+@@ -320,6 +320,9 @@ public slots:
+     void toggleShowSearchBar();
+ 
+     void saveHistory(QIODevice *device);
++#define QTERMWIDGET_HAS_HTML_EXPORT
++    //! Scrollback and screen as HTML spans (the body of a <pre>), in the current colours
++    void saveHistoryAsHtml(QIODevice *device);
+ protected:
+     void resizeEvent(QResizeEvent *) override;
+ 
 diff --git a/lib/tools.cpp b/lib/tools.cpp
 index 4291fae..525b022 100644
 --- a/lib/tools.cpp
