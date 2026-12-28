@@ -295,10 +295,10 @@ QLabel, QPushButton, QToolButton, QLineEdit, QComboBox, QCheckBox, QMenu, QTabBa
     color: @text; font-family: "@font"; font-size: 14px; }
 #topBar { background: @panel; border-bottom: 2px solid @line; }
 QTabBar { background: transparent; }
-QTabBar::tab { background: @base; color: @idletab; border: none; border-bottom: 2px solid transparent;
+QTabBar::tab { background: @base; color: @muted; border: none; border-bottom: 2px solid transparent;
     border-top-left-radius: 4px; border-top-right-radius: 4px; padding: 0 6px 0 10px; margin: 3px 2px 0 0;
     height: 34px; min-width: 100px; max-width: 200px; font-size: 12px; }
-QTabBar::tab:selected { color: @activetab; border-bottom: 2px solid @accent; }
+QTabBar::tab:selected { color: @accent; border-bottom: 2px solid @accent; }
 QTabBar::tab:hover:!selected { color: @text; background: @panel; }
 QToolButton { background: transparent; border: none; border-radius: 4px; padding: 6px 8px; color: @muted; }
 QToolButton:hover { background: @line; color: @accent; }
@@ -363,9 +363,6 @@ QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
     css.replace("@font", fontFamily(s.fontFamily));
     css.replace("@text", foreground.name());
     css.replace("@muted", muted.name());
-    // The open tab has the strongest text there is; the others are dimmed.
-    css.replace("@activetab", background.lightness() < 128 ? "#ffffff" : "#000000");
-    css.replace("@idletab", mix(background, foreground, 0.55).name());
     css.replace("@accent", accentColor(s).name());
     css.replace("@panel", panel.name());
     css.replace("@base", background.name());
