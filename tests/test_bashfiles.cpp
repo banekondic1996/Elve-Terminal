@@ -82,6 +82,15 @@ int main()
     CHECK(removeCommand(history, "a", &e));
     CHECK(get(history) == "\nc\n");
 
+    // NUL bytes (left by a crash mid-write) must not hide what comes after them.
+    const QByteArray nuls("first\ncd /some/\0\0\0folder\n\0\0\0\0\nlast\n", 35);
+    put(history, nuls);
+    CHECK(recentCommands(history) == QStringList({"last", "cd /some/folder", "first"}));
+    CHECK(removeCommand(history, "first", &e));
+    CHECK(get(history) == nuls.mid(6)); // other lines are left byte for byte
+    CHECK(removeCommand(history, "cd /some/folder", &e));
+    CHECK(recentCommands(history) == QStringList({"last"}));
+
     // A .history file is ignored until the folder has been enabled.
     const QString list = dir.filePath("cfg/dirs");
     const QString project = QFileInfo(dir.path()).canonicalFilePath() + "/project";

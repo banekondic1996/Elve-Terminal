@@ -43,12 +43,20 @@ bool isValidAliasName(const QString &name)
     return re.match(name).hasMatch() && !name.startsWith('-');
 }
 
+// History files can contain NUL bytes (a crash or power cut mid-write, say), and
+// QString::fromUtf8 stops at the first one.
+static QString historyText(QByteArray bytes)
+{
+    bytes.replace(QByteArray(1, '\0'), QByteArray());
+    return QString::fromUtf8(bytes);
+}
+
 QStringList recentCommands(const QString &historyPath, int limit)
 {
     QFile file(historyPath);
     if (!file.open(QIODevice::ReadOnly))
         return {};
-    const QStringList lines = QString::fromUtf8(file.readAll()).split('\n');
+    const QStringList lines = historyText(file.readAll()).split('\n');
     static const QRegularExpression timestamp(QStringLiteral(R"(^#\d+$)"));
 
     QStringList result;
@@ -77,7 +85,7 @@ bool removeCommand(const QString &historyPath, const QString &command, QString *
     QList<QByteArray> kept;
     const QList<QByteArray> lines = content.split('\n');
     for (const QByteArray &line : lines) {
-        if (QString::fromUtf8(line) != command) {
+        if (historyText(line) != command) {
             kept << line;
         } else if (!kept.isEmpty()
                    && timestamp.match(QString::fromUtf8(kept.last())).hasMatch()) {
@@ -143,7 +151,8 @@ bool writeShellRc(const QString &rcPath, const QString &listPath)
     QString script = QStringLiteral(R"RC(# Written by Elve Terminal at startup. Changes are overwritten.
 [ -f ~/.bashrc ] && . ~/.bashrc
 
-__elve_global=${HISTFILE:-$HOME/.bash_history}
+# Always the file the history panel reads, even if .bashrc names another one.
+__elve_global=$HOME/.bash_history
 __elve_list=@LIST@
 
 __elve_target() {
@@ -157,19 +166,22 @@ __elve_target() {
 
 __elve_history() {
     local status=$?
+    # Name the files: other prompt tools may change HISTFILE behind our back.
+    history -a "$__elve_current"
     __elve_target
-    history -a
-    if [[ $__elve_file != "$HISTFILE" ]]; then
-        HISTFILE=$__elve_file
+    if [[ $__elve_file != "$__elve_current" ]]; then
+        __elve_current=$__elve_file
         history -c
-        history -r
+        history -r "$__elve_current"
     fi
+    HISTFILE=$__elve_current
     return $status
 }
 
 # Bash loads HISTFILE itself once this file has run.
 __elve_target
-HISTFILE=$__elve_file
+__elve_current=$__elve_file
+HISTFILE=$__elve_current
 bind -x '"\e[27;99~": __elve_history'
 
 if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a"* ]]; then

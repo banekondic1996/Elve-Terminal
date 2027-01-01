@@ -50,6 +50,7 @@ Comment=Terminal with clickable command history
 Exec="$target"
 Icon=elve-terminal
 Terminal=false
+X-TerminalArgDir=--working-directory=
 Categories=System;TerminalEmulator;
 StartupWMClass=elve-terminal
 DESKTOP

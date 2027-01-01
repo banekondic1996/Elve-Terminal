@@ -10,6 +10,7 @@
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QUrl>
 
 #include <algorithm>
 
@@ -74,6 +75,28 @@ static void importBananaSettings()
     QFile::remove(path); // once only
 }
 
+// The folder to open in: one named on the command line, otherwise the one we were
+// started from (how file managers usually do "Open Terminal Here").
+static QString startDirectory(const QStringList &arguments)
+{
+    QString wanted;
+    for (int i = 1; i < arguments.size(); ++i) {
+        const QString &a = arguments.at(i);
+        if ((a == "--working-directory" || a == "--workdir" || a == "-d") && i + 1 < arguments.size())
+            wanted = arguments.at(++i);
+        else if (a.startsWith("--working-directory=") || a.startsWith("--workdir="))
+            wanted = a.mid(a.indexOf('=') + 1);
+        else if (!a.startsWith('-'))
+            wanted = a;
+    }
+    if (wanted.startsWith("file:"))
+        wanted = QUrl(wanted).toLocalFile();
+    const QFileInfo info(wanted);
+    if (!wanted.isEmpty() && info.isDir())
+        return info.absoluteFilePath();
+    return QDir::currentPath();
+}
+
 int main(int argc, char *argv[])
 {
     // Qt 5 often runs through XWayland. Blur needs a native Wayland window, so ask
@@ -98,6 +121,6 @@ int main(int argc, char *argv[])
         icon.addFile(QStringLiteral(":/icons/%1x%1.png").arg(size));
     app.setWindowIcon(icon);
 
-    (new MainWindow)->show();
+    (new MainWindow(nullptr, startDirectory(app.arguments())))->show();
     return app.exec();
 }

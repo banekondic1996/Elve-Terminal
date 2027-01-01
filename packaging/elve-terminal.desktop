@@ -5,4 +5,5 @@ Comment=Terminal with clickable command history
 Exec=elve-terminal
 Icon=elve-terminal
 Terminal=false
+X-TerminalArgDir=--working-directory=
 Categories=System;TerminalEmulator;

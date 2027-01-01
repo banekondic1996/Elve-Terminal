@@ -124,6 +124,11 @@ HistoryPanel::HistoryPanel()
     layout->addWidget(m_scroll, 1);
 }
 
+void HistoryPanel::scrollToTop()
+{
+    m_scroll->verticalScrollBar()->setValue(0);
+}
+
 void HistoryPanel::invalidate()
 {
     setMinimumWidth(theme::px(220));
@@ -145,12 +150,17 @@ void HistoryPanel::show(const QString &path)
     m_source->setText("Click to execute  ·  " + shown);
     m_source->setToolTip(path);
 
-    const int position = m_scroll->verticalScrollBar()->value();
+    // New commands go on top, so show them. Removing an older entry keeps the place.
+    const QStringList commands = bashfiles::recentCommands(path);
+    const QString newest = commands.isEmpty() ? QString() : commands.first();
+    const bool keepPlace = path == m_shownPath && newest == m_newest;
+    m_shownPath = path;
+    m_newest = newest;
+    const int position = keepPlace ? m_scroll->verticalScrollBar()->value() : 0;
     auto *body = new QWidget;
     m_rows = new QVBoxLayout(body);
     m_rows->setContentsMargins(10, 10, 10, 10);
     m_rows->setSpacing(8);
-    const QStringList commands = bashfiles::recentCommands(path);
     for (const QString &command : commands)
         m_rows->addWidget(new HistoryRow(this, path, command));
     if (commands.isEmpty()) {

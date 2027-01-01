@@ -61,7 +61,7 @@ static QWidget *named(QWidget *widget, const char *name)
     return widget;
 }
 
-MainWindow::MainWindow(TerminalTab *adopt)
+MainWindow::MainWindow(TerminalTab *adopt, const QString &startDirectory)
     : m_settings(Settings::load())
 {
     theme::setUiScale(m_settings.uiScale);
@@ -81,7 +81,10 @@ MainWindow::MainWindow(TerminalTab *adopt)
     const int historyWidth = qMax(220, QSettings().value("historyWidth", 340).toInt());
     m_dock = new HistoryDock(m_terminals, m_historyPanel, historyWidth);
     m_terminals->installEventFilter(this); // the blur follows the terminal area
-    connect(m_dock, &HistoryDock::opened, this, &MainWindow::refreshHistory);
+    connect(m_dock, &HistoryDock::opened, this, [this] {
+        m_historyPanel->scrollToTop();
+        refreshHistory();
+    });
     connect(m_historyPanel, &HistoryPanel::run, this, [this](const QString &command) {
         send(command + '\r');
         focusTerminal();
@@ -143,6 +146,8 @@ MainWindow::MainWindow(TerminalTab *adopt)
     applySettings();
     if (adopt)
         attachTab(adopt);
+    else if (!startDirectory.isEmpty())
+        attachTab(new TerminalTab(startDirectory, m_settings));
     else
         addTab();
 }

@@ -21,7 +21,7 @@ class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     // With a tab: takes over that tab (detaching) instead of opening a new one.
-    explicit MainWindow(TerminalTab *adopt = nullptr);
+    explicit MainWindow(TerminalTab *adopt = nullptr, const QString &startDirectory = {});
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
