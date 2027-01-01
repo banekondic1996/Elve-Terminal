@@ -1,5 +1,6 @@
 # <img width="82" height="auto" alt="Elve Terminal EE" src="https://github.com/user-attachments/assets/b3ade798-01fe-4f30-96b2-aa524476716c" /> Elve Terminal (Qt based)
-**Demonstration video** - <a href='https://www.youtube.com/watch?v=pjWb9IDcWO0'>Link</a> <br> <br>
+**Demonstration video** - <a href='https://www.youtube.com/watch?v=pjWb9IDcWO0'>Link</a> <br>
+**To fix:** <a href='TOFIX.md'>Link</a><br><br>
 This is just vibe coded Terminal that i made for personal usage. <br>
 
 **Why i made this?**<br>
