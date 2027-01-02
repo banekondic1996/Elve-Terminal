@@ -13,6 +13,7 @@ It's just for Linux, but can be built for Windows <br> <br>
 -Eaiser to clear input<br>
 -Quick password button<br>
 -Install based on selection<br>
+-GUI control for aliases<br>
 -Ram usage around 70Mb, better then KDE Konsole<br>
 -It auto adds sudo to pacman, apt-get. Cause WHY NOT? Why just warn me i need sudo and waste my time... (broken currently)</br>
 
